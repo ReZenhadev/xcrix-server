@@ -283,3 +283,33 @@ A second DEX pass decoded additional control-flow evidence in `X1Link`, `Duel`, 
 The client-side facts now establish a practical integration outline: Discord-verified Xcrix identity must be linked to a server-issued arena bearer credential; the Android client must persist that credential through its existing supported account/login path; then the server must implement the RFC 6455 upgrade, initial `hello`/profile compatibility exchange, private-room/invite operations, and deterministic race phases.
 
 Still unknown are the exact `hello` response values, the complete `receipt`/login contract, room and invite payloads, all required `round/seed/mid` values, the telemetry hash algorithm, and WebSocket media framing. Those unknowns block a truthful playable server implementation. In particular, do not emit a guessed `hello` or accept a made-up token schema just to make the socket appear connected.
+
+
+## X1 preflight HTTP endpoints discovered in X1Link (2026-12-21)
+
+A corrected DEX method-index decoder exposed two HTTP checks that run before the arena WebSocket flow. This is a significant integration dependency that was not visible in the earlier string-only pass.
+
+### `/arena/version` preflight
+
+- `X1Link.diagnose(...)` performs an HTTPS request to `/arena/version`.
+- The response is read as JSON.
+- The client checks for a `build` property and reads it as an integer.
+- It also reads `version` as a string and compares it with the literal `8.0.0`.
+- It reads `protocol` as an integer and checks for `x1_media` as an integer field.
+- It reads `barcelona` and `map` values; the latter is read as a string and compared by the client.
+- Exact required values, fallback behavior, and the full response schema are not yet fully reconstructed. Do not fill in guessed values.
+
+### `/me` authenticated preflight
+
+- The same diagnostic path requests `/me`.
+- It sends `Authorization: Bearer <token>` using the credential obtained from the app's existing account state.
+- The response path reads a string field `s` and validates it against the pattern `[a-zA-Z0-9_-]{8,256}`.
+- This confirms a second authenticated identity/session check before arena use. The meaning of `s` (server session identifier, account identifier, or another value) is not conclusively established.
+
+### Shared HTTP behavior
+
+The X1Link HTTPS helper builds URLs from the original base `https://veloxon-brasil.hyzecloud.app` plus the supplied path. It configures JSON Accept headers, `Cache-Control: no-store`, and `X-Chrono-Version: 8.0.0`, with explicit connect/read timeouts and redirects disabled. The `/me` request adds the Bearer authorization header.
+
+### Consequence for Xcrix
+
+The server needs real handlers for `GET /arena/version` and authenticated `GET /me` in addition to `/arena/v1` and `/arena/v1/media`. These routes must return values consistent with the actual client checks and with Xcrix's own Discord-verified identity/session system. Until the remaining response fields and compatibility constants are fully confirmed, do not invent a response and call it compatible. This also means the existing generic WebSocket-only server is missing at least two preflight endpoints, so merely adding the arena socket route would still fail before matchmaking.
