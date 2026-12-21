@@ -313,3 +313,42 @@ The X1Link HTTPS helper builds URLs from the original base `https://veloxon-bras
 ### Consequence for Xcrix
 
 The server needs real handlers for `GET /arena/version` and authenticated `GET /me` in addition to `/arena/v1` and `/arena/v1/media`. These routes must return values consistent with the actual client checks and with Xcrix's own Discord-verified identity/session system. Until the remaining response fields and compatibility constants are fully confirmed, do not invent a response and call it compatible. This also means the existing generic WebSocket-only server is missing at least two preflight endpoints, so merely adding the arena socket route would still fail before matchmaking.
+
+
+## Discord login/session contract decoded from Android DEX (2026-12-21)
+
+The Android account flow was traced through `MemberWindow`, `DiscordApi`, and `BarcelonaHost`. This confirms that the current Xcrix OAuth endpoints are not yet wire-compatible with the app's existing Discord bridge.
+
+### Authorization URL validation
+
+The client parses the `authorization_url` returned by the begin-login response and validates:
+- HTTPS scheme and host `discord.com`
+- path `/oauth2/authorize`
+- a specific Discord `client_id` value embedded in this APK
+- redirect URI `https://veloxon-brasil.hyzecloud.app/auth/callback`
+- `response_type=code`
+- a state query parameter
+
+The client therefore will reject an arbitrary OAuth URL or a redirect URI that does not match the one compiled into this APK. This is an integration constraint for any APK-side reconfiguration; it is not a reason to expose or reuse the original provider's credentials.
+
+### Poll response contract
+
+- `MemberWindow.poll(...)` calls `DiscordApi.request` for `/auth/poll`.
+- It checks `status` and expects the success literal `ok`.
+- On success it reads a nested `profile` JSON object.
+- The existing Xcrix server currently returns `status: "authorized"` and a `user` object, so that response is incompatible with the observed client parser.
+- The client-side `consent(JSONObject)` method requires the `authorization_url` property and validates the URL as described above.
+
+### Authenticated account/session
+
+- The account store contains an `s` string field. The client validates it against `[a-zA-Z0-9_-]{8,256}`.
+- A stored `verifiedMemberV1` object records the membership-verification window and timing metadata (`membership_valid_for_ms`, `vxAt`, `vxMono`, and `vxBoot`).
+- `MemberWindow.verify(...)` calls `/me` with the stored session credential and checks the returned identity/profile. It detects an account ID change and a session change.
+- `MemberWindow.login(...)` writes the session string and `verifiedMemberV1` data into the encrypted account store.
+- The `DiscordApi.request(path, body, token)` helper sends HTTPS JSON requests with `Authorization: Bearer ...`, `X-Velox-Window: 1`, and `X-Chrono-Version: 8.0.0`. It uses POST with a JSON body.
+
+### Implications for Xcrix
+
+The existing Xcrix OAuth flow must be adapted to the client's actual parser, or the APK must be intentionally modified to use a new documented contract. In particular, the current `authorized/user` poll response is not accepted by the inspected client flow, and the original hardcoded OAuth client ID/redirect URI validation means the existing APK cannot simply consume an arbitrary Xcrix OAuth URL unchanged.
+
+The correct integration must preserve Discord identity and guild-membership verification, issue a scoped Xcrix session credential, return the exact client-expected profile/session structure, and persist it through the app's supported login path. Do not reuse the original app's embedded client ID or redirect URI as Xcrix-owned configuration, and do not bypass the client's URL validation by weakening security. The precise `/me` request body and response fields still need a register-level decode before implementation.
