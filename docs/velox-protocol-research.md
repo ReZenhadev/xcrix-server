@@ -175,3 +175,22 @@ This is strong evidence that the APK has a native race/duel integration which ob
 ### Implementation focus
 
 For the first playable milestone, prioritize private friend rooms and a 1v1 result flow. Top Run tournaments, global ranks, and Facebook friend lookup are explicitly out of scope until the duel loop works. The next reverse-engineering target is the managed/native call path around `RaceEngine` and the code that consumes `telemetry`, `signature`, and `segments`, then the exact invite/match handshake.
+
+
+## Native Duel bridge: ARM64 disassembly findings (2026-12-21)
+
+The APK's `libveloxduel.so` was extracted and inspected as an AArch64 ELF. Its dynamic imports are limited to IL2CPP runtime/reflection APIs (domain/thread lookup, class and method lookup, field access, runtime invocation, type/object conversion, and string creation). The ELF has no imported socket, HTTP, TLS, or WebSocket API. This is evidence that this library itself is not the network transport; it is a native bridge into the Unity/IL2CPP game runtime.
+
+The exported JNI surface is:
+- `Java_com_unity3d_player_RaceEngine_step` (4,044-byte function)
+- `Java_com_unity3d_player_RaceEngine_telemetry`
+- `Java_com_unity3d_player_RaceEngine_signature`
+- `Java_com_unity3d_player_RaceEngine_segments`
+
+The `step` routine resolves Unity/game classes and methods at runtime, then reads live state through IL2CPP reflection/runtime invocation. Resolved game members include route seed and route builder state, track index/current route, elapsed run duration, meters, coins collected, current speed, pause/death/stumble/jump/roll/track-change states, jetpack/invincibility state, and game-state/UI methods. It also invokes `SetSessionSeed`, `ClearSessionSeed`, `StartNewGame`, `SetTrainingMode`, and related controls. This confirms that the native bridge can observe and influence the local run, including its deterministic route seed.
+
+The three small JNI accessors read native global state maintained by the bridge: `telemetry` packs several counters/flags into a 64-bit return value, `signature` returns a pointer-sized stored value, and `segments` returns a stored integer. The function `routeSignature` additionally derives/stores a value from route-manager/seed-related runtime objects. The precise semantic encoding and cryptographic properties are not established yet; in particular, the name `signature` is not proof of a cryptographic anti-cheat signature.
+
+### Consequence for X1 implementation
+
+The Duel library is a local gameplay telemetry/control bridge, not a ready-made multiplayer client. The Xcrix network layer must be found elsewhere in managed code or implemented as a separate client integration. The useful next target is the Java/Unity caller of the four `RaceEngine` JNI methods and the managed code that consumes their returned telemetry/signature/segment values. A first X1 design can use a shared route seed plus periodic run-state snapshots and final score, but the exact snapshot fields, cadence, and validation must be established from the caller before defining the wire protocol.
