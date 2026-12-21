@@ -352,3 +352,22 @@ The client therefore will reject an arbitrary OAuth URL or a redirect URI that d
 The existing Xcrix OAuth flow must be adapted to the client's actual parser, or the APK must be intentionally modified to use a new documented contract. In particular, the current `authorized/user` poll response is not accepted by the inspected client flow, and the original hardcoded OAuth client ID/redirect URI validation means the existing APK cannot simply consume an arbitrary Xcrix OAuth URL unchanged.
 
 The correct integration must preserve Discord identity and guild-membership verification, issue a scoped Xcrix session credential, return the exact client-expected profile/session structure, and persist it through the app's supported login path. Do not reuse the original app's embedded client ID or redirect URI as Xcrix-owned configuration, and do not bypass the client's URL validation by weakening security. The precise `/me` request body and response fields still need a register-level decode before implementation.
+
+
+## Login flow: POST methods, pairing proof, and profile validation (2026-12-21)
+
+A further pass through `BarcelonaHost` call sites and `MemberWindow` confirms additional exact client requirements:
+
+- `/auth/begin` is called through `DiscordApi.request`, whose implementation always uses HTTP **POST** with a JSON body. It is not a GET endpoint in this APK.
+- The begin body includes fields named `proof`, `pairing`, `version` (literal `8.0.0`), and `velox_variant` (literal `vx3`). The `proof` and `pairing` values are read from local app/account state; their derivation and lifecycle still need decoding.
+- The poll request is also a POST and sends `proof` and `pairing` in its JSON body. The app polls using the state/pairing data persisted during begin; it does not simply GET `/auth/poll?state=...`.
+- The poll handler recognizes `pending`, `ok`, and `join_required`. For `ok`, it reads `profile`, validates that profile with `BarcelonaHost.member(JSONObject)`, reads `session`, and writes the session/profile-derived membership window into the encrypted account store.
+- The profile validator requires `id` to match `[0-9]{1,22}`, a non-empty trimmed `name`, and a non-empty `avatar_url`. The game UI consumes those three fields.
+- The `join_required` path stores a `join` flag and prompts the user to join the Discord server. This is a distinct client-visible outcome from a generic authorization failure.
+- The login URL validator still hardcodes the original Discord application ID and original callback host/path. A server-side response alone cannot change those constants; an APK patch is required if Xcrix uses its own Discord OAuth application and callback.
+
+### Immediate incompatibilities in the current Xcrix backend
+
+The current backend exposes `GET /auth/begin` and `GET /auth/poll?state=...`, whereas this APK sends POST JSON requests with proof/pairing. Its poll result currently uses `authorized` and `user`, while the client requires `ok` and `profile` (or the other recognized statuses). The current flow therefore cannot work with this APK as-is. Do not paper over this by changing only the response status: the proof/pairing challenge, callback binding, profile shape, and APK's hardcoded OAuth URL validation must be addressed together.
+
+The observed profile shape and request method are now confirmed. The exact derivation of `proof`/`pairing`, the contents of the `/me` request body, and the complete `/me` response/membership-window schema remain open items.
