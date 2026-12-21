@@ -26,6 +26,39 @@ function jsonError(res, status, error) { return res.status(status).json({ ok: fa
 
 app.get('/', (_req, res) => res.json({ service: 'xcrix-server', status: 'online' }));
 app.get('/health', (_req, res) => res.json({ ok: true, discordConfigured: configured(), arena: 'protocol-pending' }));
+ 
+// Velox API route inventory found in this APK's IL2CPP metadata.
+// Until the serialized request/response models are decoded, answer explicitly
+// as unsupported rather than returning fabricated success payloads.
+const veloxApiRoutes = new Set([
+  '/players/createplayer',
+  '/facebook/getplayersbyfacebookids',
+  '/facebook/login',
+  '/facebook/register',
+  '/players/getcountrychangedate',
+  '/scores/submitscore',
+  '/tournaments/findmatchedplayers',
+  '/tournaments/findmatchedplayersbycurrentscore',
+  '/tournaments/getlatesttournamentidbycountry',
+  '/tournaments/getprevioustournamentresultsforplayers',
+  '/tournaments/gettournamentbyid'
+]);
+
+app.use('/api/v3', (req, res, next) => {
+  if (req.path === '/health') {
+    return res.json({ ok: true, service: 'xcrix-server', api: 'velox-v3', contract: 'pending' });
+  }
+  if (veloxApiRoutes.has(req.path)) {
+    return res.status(501).json({
+      ok: false,
+      error: 'GAME_API_PROTOCOL_PENDING',
+      route: req.path,
+      message: 'The Velox request and response schema has not yet been verified.'
+    });
+  }
+  return next();
+});
+
 
 // Client build/version check. APK advertises build 200014 and version 8.0.0.
 app.get('/arena/version', (_req, res) => res.json({ ok: true, build: 200014, version: '8.0.0', minimumBuild: 200014 }));
