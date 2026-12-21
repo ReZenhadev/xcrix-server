@@ -249,3 +249,37 @@ The X1 bearer token is not a hardcoded string. `Duel` reads it through `AccountS
 The decoded `X1Link.accept(JSONObject)` dispatches incoming `op` values including `hello`, `room`, `notice`, and `update`. It inspects `build`, `protocol`, `profile`, and nested profile `id`, plus a server time value `now`; it can fail the connection/session when these compatibility checks do not pass. The app's connection badge states include verification, update required, no connection, and connecting/retry states. The client therefore performs an application-level compatibility/profile handshake after the WebSocket upgrade; a successful TCP/WebSocket connection alone is insufficient.
 
 Still not established: the exact `hello` response JSON fields/values, token issuance endpoint, room lifecycle payloads, error-code mapping, WebSocket frame masking/fragment handling, and media frame envelope. Do not accept or log bearer tokens in diagnostics. The next implementation step must be a deliberate Xcrix-compatible login/credential design and a complete decoder of `X1Link.accept` and `Duel.activate/roomUpdate`, not merely changing the host string.
+
+
+## X1 DEX control-flow pass: login gate, queue, and run messages (2026-12-21)
+
+A second DEX pass decoded additional control-flow evidence in `X1Link`, `Duel`, and `AccountStore`. This narrows the integration boundary without inventing the server's missing packet schema.
+
+### Login and account gate
+
+- `X1Link.run()` checks the app's `BotMatch.owns(Duel)` state and a retry/cooldown condition before proceeding.
+- The connection path invokes `BarcelonaHost.x1Login()` before `Duel.open(...)`. This confirms there is an app-level X1 login gate ahead of opening the arena socket; it is not safe to assume Discord OAuth alone automatically creates the stored arena credential.
+- `Duel.activate(JSONObject)` reads a string field named `id`; on the invalid/empty path it logs out and opens the duel flow with a failure/status code. A separate string prefix `receipt.` is present in this method. The precise receipt format and its relationship to the arena bearer token remain unresolved.
+- The bearer token is read from `AccountStore.read()`, and the account store persists a JSON object protected with Android Keystore. The DEX pass confirms encrypted storage keys `wrap`, `iv`, and `data`, RSA key unwrap, and AES-GCM data encryption. No token contents were extracted.
+
+### Client-originated queue and action shapes
+
+- `Duel.choose(mode)` sends operation `queue` with the following named values: `uid`, `mode`, `pace`, `map`, `barcelona`, and `build`.
+- `Duel.friends()` sends `social`; `Duel.history()` sends `history`.
+- Generic `Duel.action(op, ...)` adds an `op` property and sends the JSON object.
+- `Duel.envelope(op, ...)` adds the current `round`, `seed`, `mid`, and `op` fields. This is the common envelope used by match-related messages.
+- `Duel.leave()` emits a match `leave`, then a `cancel` action, and returns to the menu.
+- The notification handler recognizes invitation/friend status codes including `invite_closed`, `declined`, `reject_friend`, `slow`, `sent`, `left`, `busy`, `add`, `unknown`, `update`, `already`, `remove`, `bad_id`, and `accept_friend`. These are response/status vocabulary, not sufficient evidence for the full invite request schema.
+
+### Run-phase messages
+
+- The run-reading callback reacts to server phases `load`, `ready`, `run`, `count`, and `result`; it can send `abort` when local synchronization fails.
+- During `run`, the callback builds telemetry containing `coin`, `death`, `collision`, `sample`, `out`, `t`, and other observed state. Additional DEX string constants in the same callback include `cm`, `speed`, `lane`, `pose`, and `why`.
+- The callback reads a `hash` value and an `n` value in the match state. Their exact semantics and validation algorithm are not established.
+- The client has a periodic ping message containing `op`, `ping`, `sent`, and `rtt`.
+
+### Server implementation boundary
+
+The client-side facts now establish a practical integration outline: Discord-verified Xcrix identity must be linked to a server-issued arena bearer credential; the Android client must persist that credential through its existing supported account/login path; then the server must implement the RFC 6455 upgrade, initial `hello`/profile compatibility exchange, private-room/invite operations, and deterministic race phases.
+
+Still unknown are the exact `hello` response values, the complete `receipt`/login contract, room and invite payloads, all required `round/seed/mid` values, the telemetry hash algorithm, and WebSocket media framing. Those unknowns block a truthful playable server implementation. In particular, do not emit a guessed `hello` or accept a made-up token schema just to make the socket appear connected.
