@@ -157,3 +157,10 @@ The APK metadata header is version 31. I parsed the version-31 type-definition, 
 ### What this establishes—and what it does not
 
 These are confirmed managed field/property and method-parameter identifiers recovered from the APK's IL2CPP metadata. They are strong clues for the data model, but field identifiers are not guaranteed to be the exact wire-format JSON names: the client may use custom converters, field-name attributes, wrapper DTOs, or query/form serialization. Likewise, this table does not prove HTTP verbs, authentication headers, or success/error envelopes. Server handlers must remain unimplemented until those wire details are verified.
+
+
+## Serialization subsystem evidence
+
+The APK includes its own `Kiloo.Common.JsonObject` abstraction with managed methods `Deserialize(json)`, `Serialize()`, `get_Item(key)`, `set_Item(key, value)`, `Get(key, provider)`, `TryGet(key, result, provider)`, and `HasKey(jsonObject, key)`. It also contains `Kiloo.Common.Serialization.Parsing.KilooJson` with `Deserialize(reader, ignoreCase)`, `Deserialize(json, ignoreCase)`, and `Serialize(obj, writer, mapping, indent)` overloads.
+
+This confirms the client has a custom JSON serialization layer. The Top Run models expose JSON-like property names in metadata, but the presence of a custom serializer means those names must still be checked against the actual mapping/reader logic before using them as an exact wire contract. No server DTO or fake-success response has been added based on names alone.
