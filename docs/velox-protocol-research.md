@@ -164,3 +164,14 @@ These are confirmed managed field/property and method-parameter identifiers reco
 The APK includes its own `Kiloo.Common.JsonObject` abstraction with managed methods `Deserialize(json)`, `Serialize()`, `get_Item(key)`, `set_Item(key, value)`, `Get(key, provider)`, `TryGet(key, result, provider)`, and `HasKey(jsonObject, key)`. It also contains `Kiloo.Common.Serialization.Parsing.KilooJson` with `Deserialize(reader, ignoreCase)`, `Deserialize(json, ignoreCase)`, and `Serialize(obj, writer, mapping, indent)` overloads.
 
 This confirms the client has a custom JSON serialization layer. The Top Run models expose JSON-like property names in metadata, but the presence of a custom serializer means those names must still be checked against the actual mapping/reader logic before using them as an exact wire contract. No server DTO or fake-success response has been added based on names alone.
+
+
+## 1v1 / Duel investigation (priority path)
+
+The APK contains a separate ARM64 native library: `lib/arm64-v8a/libveloxduel.so` (13,992 bytes). Its exported/imported symbol strings include a JNI bridge named `Java_com_unity3d_player_RaceEngine_step`, plus `RaceEngine_telemetry`, `RaceEngine_signature`, and `RaceEngine_segments`. The library also resolves IL2CPP runtime APIs and references game types/members including `SYBO.Subway.Routes.Seed`, `RouteSeed`, `SetSessionSeed`, `ClearSessionSeed`, `SetTrainingMode`, `StartNewGame`, `GetElapsedRunDuration`, `GetMetersInCurrentGame`, `GetCoinsCollectedRun`, `get_TrackIndexCurrent`, and `get_CurrentRoute`.
+
+This is strong evidence that the APK has a native race/duel integration which observes run state and can set/clear a route seed. It suggests that deterministic course seeding and race telemetry are important to the friend-duel flow. It does not yet reveal the network transport, invite code format, server packet schema, or whether the native signature is a cryptographic anti-cheat signature. Do not treat these symbols as a complete multiplayer protocol.
+
+### Implementation focus
+
+For the first playable milestone, prioritize private friend rooms and a 1v1 result flow. Top Run tournaments, global ranks, and Facebook friend lookup are explicitly out of scope until the duel loop works. The next reverse-engineering target is the managed/native call path around `RaceEngine` and the code that consumes `telemetry`, `signature`, and `segments`, then the exact invite/match handshake.
