@@ -25,7 +25,7 @@ function configured() {
 function jsonError(res, status, error) { return res.status(status).json({ ok: false, error }); }
 
 app.get('/', (_req, res) => res.json({ service: 'xcrix-server', status: 'online' }));
-app.get('/health', (_req, res) => res.json({ ok: true, discordConfigured: configured(), arena: 'protocol-pending' }));
+app.get('/health', (_req, res) => res.json({ ok: true, discordConfigured: configured(), arena: 'protocol-pending', gameApi: 'contract-pending', build: 'velox-api-inventory' }));
  
 // Velox API route inventory found in this APK's IL2CPP metadata.
 // Until the serialized request/response models are decoded, answer explicitly
