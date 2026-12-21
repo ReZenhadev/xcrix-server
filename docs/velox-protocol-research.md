@@ -403,3 +403,18 @@ The full call-site trace clarifies how the proof/pairing values and membership c
 ### Practical implementation conclusion
 
 The correct Xcrix login adapter must be challenge-based: issue/persist a short-lived `proof` + `pairing` pair at begin, bind the browser OAuth callback to that pending pair, then return `pending`, `ok` with `profile` + `session`, or `join_required` exactly as the client expects. The `/me` endpoint must validate the Bearer session, return the same stable Discord profile, and optionally rotate the session through `session_update`. The actual challenge proof algorithm and any anti-replay requirements still need further decoding before a compatible implementation can safely be claimed.
+
+
+## ArenaSocket binary framing: receive/write path (2026-12-21)
+
+A focused trace of `ArenaSocket.receive`, `ArenaSocket.write`, `queue`, and `putFrame` confirms that the arena transport is not just newline-delimited JSON:
+
+- `send(String)` encodes the JSON text as UTF-8 and queues it with packet kind `1`.
+- `image(byte[])` routes media bytes through `putFrame(byte[])`; that method wraps the byte array in an internal `Packet` with packet kind `2`.
+- The writer thread drains an `ArrayBlockingQueue` and serializes packet metadata and payload to the socket's `DataOutputStream`. The write path uses byte, short, and long writes before writing payload bytes; the exact field meanings/order still require a correct instruction-level decode.
+- The receive loop reads a structured binary header (at minimum two unsigned bytes, an unsigned short, and a long are read in the frame path), then reads payload bytes and dispatches text to `Receiver.text(String)` and media to `Receiver.image(byte[])`. It also handles a continuation condition and validates unsupported opcode/frame conditions.
+- This is a custom framing layer implemented by `ArenaSocket` around the TLS socket. It must not be replaced by a generic WebSocket library without reproducing the client's actual framing behavior. Although the connection performs an RFC 6455 HTTP Upgrade, the application data path shown here uses its own packet writer/reader.
+
+### Implementation boundary
+
+The packet kinds `1` (UTF-8 JSON) and `2` (binary media) are directly supported by the call sites. The exact binary header layout, masking rules, length encoding, continuation semantics, and close/ping handling are not yet fully resolved. Do not implement a guessed frame codec or claim interoperability until those fields are decoded and tested against the APK.
