@@ -102,10 +102,60 @@ server.on('upgrade', (req, socket, head) => {
   if (!req.url || !req.url.startsWith('/arena')) { socket.destroy(); return; }
   wss.handleUpgrade(req, socket, head, ws => wss.emit('connection', ws, req));
 });
+
 wss.on('connection', ws => {
-  // Deliberately do not pretend to implement matchmaking before packet formats are known.
-  ws.send(JSON.stringify({ type: 'server_status', status: 'online', arena: 'protocol-pending' }));
-  ws.on('message', () => ws.send(JSON.stringify({ type: 'error', code: 'ARENA_PROTOCOL_PENDING' })));
+  let authenticated = false;
+
+  ws.send(JSON.stringify({
+    type: 'auth_required',
+    service: 'xcrix-server'
+  }));
+
+  const authTimeout = setTimeout(() => {
+    if (!authenticated) ws.close(4001, 'Authentication timeout');
+  }, 10000);
+
+  ws.on('message', data => {
+    let message;
+
+    try {
+      message = JSON.parse(data.toString());
+    } catch {
+      ws.close(4002, 'Invalid message');
+      return;
+    }
+
+    if (!authenticated) {
+      if (message.type !== 'auth' || typeof message.session !== 'string') {
+        ws.close(4003, 'Authentication required');
+        return;
+      }
+
+      const session = sessions.get(message.session);
+
+      if (!session || Date.now() - session.createdAt > 24 * 60 * 60 * 1000) {
+        ws.close(4004, 'Invalid session');
+        return;
+      }
+
+      authenticated = true;
+      clearTimeout(authTimeout);
+
+      ws.send(JSON.stringify({
+        type: 'auth_ok',
+        username: session.username
+      }));
+
+      return;
+    }
+
+    ws.send(JSON.stringify({
+      type: 'error',
+      code: 'ARENA_PROTOCOL_PENDING'
+    }));
+  });
+
+  ws.on('close', () => clearTimeout(authTimeout));
 });
 
 // Expire temporary OAuth state and sessions.
