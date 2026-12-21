@@ -194,3 +194,24 @@ The three small JNI accessors read native global state maintained by the bridge:
 ### Consequence for X1 implementation
 
 The Duel library is a local gameplay telemetry/control bridge, not a ready-made multiplayer client. The Xcrix network layer must be found elsewhere in managed code or implemented as a separate client integration. The useful next target is the Java/Unity caller of the four `RaceEngine` JNI methods and the managed code that consumes their returned telemetry/signature/segment values. A first X1 design can use a shared route seed plus periodic run-state snapshots and final score, but the exact snapshot fields, cadence, and validation must be established from the caller before defining the wire protocol.
+
+
+## Android-side race orchestration discovered in DEX (2026-12-21)
+
+The APK also contains non-Unity Java classes in `classes8.dex` and `classes9.dex` that were not represented by the IL2CPP metadata inventory. DEX class-data parsing confirms a distinct Android-side race stack:
+
+- `com.unity3d.player.RaceEngine`: `prepare(Spec, Observer)`, `begin(Spec)`, `finish(Spec)`, `finishReset(Spec)`, `freeze()`, `green(long)`, `clock(String)`, `alignClock(long)`, `remaining()`, `afterFrame()`, `reset()`.
+- `RaceEngine.Spec` constructor: `(String, int, boolean, boolean)`.
+- `RaceEngine.Observer.reading`: `(Spec, int, long, long, int, long)`.
+- `PilotService`: Android Service exposing `step(int,int,int,int,int)`, `telemetry()`, `signature()`, and `segments()`, with `frame()`, `send(int,int,long[])`, and a worker/delivery loop. These methods call the native `RaceEngine` JNI bridge described above.
+- `PilotLink`: binds to `PilotService`, receives/transmits Android messages, and handles a remote visual feed. It includes `send(int,int,int,int,int,long)`, `latest()`, `frameTime()`, and image/surface lifecycle methods.
+- `ArenaMedia`: encodes, decodes, queues, and sends image frames; its methods include `send(int,long)`, `accept(byte[])`, `pulse()`, `drain()`, and `stop()`.
+- `Duel`, `DuelPanel`, `RaceHud`, and `Trial` classes also exist in the DEX.
+
+This is a much clearer architectural split: Unity gameplay state is sampled by native `RaceEngine`; Android `PilotService`/ `PilotLink` bridge the sampled state and visual feed; and the app has a separate arena/duel UI layer. The presence of a `PilotLink`/service message path and `ArenaSocket` type references is evidence of an Android transport integration, but the exact socket class implementation and packet contract are not yet recovered. No request/response packet schema has been inferred from method names alone.
+
+The DEX also contains the literal host `veloxon-brasil.hyzecloud.app` and a JSON text prefix `{"op":"video","seed":`. These are valuable leads, but they do not prove that this host is the live server used by the current app, nor that the video operation is the race-control protocol. The active network URL, socket handshake, operation names, and packet fields still need to be traced through the DEX code before wiring Xcrix.
+
+### Revised next target
+
+Prioritize decompiling the Java DEX methods for `Duel`, `RaceEngine`, `PilotService`, `PilotLink`, and the referenced `ArenaSocket` type. This is now a more direct path to the actual 1v1 flow than continuing to reverse-engineer Top Run. The existing Xcrix WebSocket server is only a generic authenticated socket and is not yet compatible with this discovered Android race stack.
