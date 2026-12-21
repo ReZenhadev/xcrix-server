@@ -61,6 +61,19 @@ Relevant method identifiers include:
 
 These names establish the client-side concepts and flow, but do not by themselves establish serialized JSON field names, HTTP verbs, status handling, or response envelopes.
 
+## Additional confirmed URL format templates
+
+The metadata contains these literal format templates (extracted from the APK string pool):
+
+- `{0}?Country={1}`
+- `{0}?PrivateKey={1}&ToCountry={2}`
+- `{0}?TournamentId={1}&Score={2}&Multiplier={3}&Amount={4}`
+
+The placeholders indicate that the client builds query-string URLs using country, private-key, destination-country, tournament ID, score, multiplier, and amount values. The metadata alone does not conclusively map each template to a specific route or establish whether the corresponding request uses GET or another transport. Do not assume that these query parameters are the full request contract.
+
+The member names `localPlayerPrivateKey`, `localPlayerPublicKey`, `currentTournamentId`, and `unsubmittedScore` align with those query-template concepts, but their serialization and server-side validation still need to be confirmed.
+
+
 ## Confirmed OnlineSettings controls
 
 The APK exposes these OnlineSettings keys:
