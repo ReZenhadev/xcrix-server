@@ -215,3 +215,28 @@ The DEX also contains the literal host `veloxon-brasil.hyzecloud.app` and a JSON
 ### Revised next target
 
 Prioritize decompiling the Java DEX methods for `Duel`, `RaceEngine`, `PilotService`, `PilotLink`, and the referenced `ArenaSocket` type. This is now a more direct path to the actual 1v1 flow than continuing to reverse-engineer Top Run. The existing Xcrix WebSocket server is only a generic authenticated socket and is not yet compatible with this discovered Android race stack.
+
+
+## ArenaSocket and X1Link wire protocol (DEX classes7.dex, 2026-12-21)
+
+The Android DEX implementation of `com.unity3d.player.ArenaSocket` is present in `classes7.dex` (it is not merely a type reference). It implements a raw TCP + TLS WebSocket client rather than using OkHttp or a third-party WebSocket package. The code:
+- Opens a TCP socket to the supplied host and port, enables TCP_NODELAY, and performs a TLS handshake with hostname verification (`HTTPS` endpoint identification).
+- Constructs and sends a standard RFC 6455 HTTP Upgrade request and validates the server's `101` response, `Upgrade: websocket`, `Connection: Upgrade`, and `Sec-WebSocket-Accept` value.
+- Uses SHA-1 plus the RFC 6455 GUID `258EAFA5-E914-47DA-95CA-C5AB0DC85B11` to compute/validate the WebSocket accept key.
+- Includes these client request headers: `Sec-WebSocket-Version: 13`, `X-Velox-Build: 200014`, `X-Chrono-Version: 8.0.0`, and `Authorization: Bearer <token>`.
+- The two request targets embedded in the client are `GET /arena/v1?build=200014&version=8.0.0` and `GET /arena/v1/media?build=200014&version=8.0.0`. The latter is the media channel.
+- Runs an outbound writer thread and a receive loop after the WebSocket handshake. It has a separate binary image/frame path (`image(byte[])` -> `putFrame(byte[])`).
+
+The `Duel` class obtains its bearer credential from `AccountStore.read()`, builds the arena host from the literal base URL `https://veloxon-brasil.hyzecloud.app`, and invokes `ArenaSocket.run(host, port, path, token, receiver)`. This establishes the original host and the token's source in the Android app, but not the token issuer, exact token contents, or whether the production host still serves this APK version.
+
+### Confirmed application-level JSON vocabulary
+
+The DEX shows a JSON envelope builder using keys `op`, `round`, `seed`, and `mid`. The Duel client also contains these operation/state strings: `hello`, `room`, `notice`, `update`, `queue`, `invite`, `social`, `history`, `ping`, `sent`, `rtt`, `hold`, `phase`, `run`, `me_out`, `other_out`, `result`, `abort`, `leave`, `cancel`, `load`, `ready`, `count`, `armed`, and `start`. Run telemetry keys include `coin`, `death`, `collision`, `sample`, `out`, `t`, `cm`, `speed`, `lane`, `pose`, and `why`. Video/media keys include `x1_media`, `side_video`, and `seed`.
+
+The client has a `choose(mode)` flow which constructs a queue action with values including `uid`, `mode`, `pace`, `map`, `barcelona`, and `build`. The app also has distinct invite, social/friends, and history actions. Incoming `hello`/room messages are processed by `X1Link.accept(JSONObject)`; the duel's reading callback reacts to server phases including `load`, `ready`, `run`, `count`, and `result`. During a run it samples route/game telemetry and emits JSON envelopes. These strings identify protocol vocabulary and state transitions, but the full branch-by-branch field requirements and operation payload schemas are not yet completely decoded.
+
+### Xcrix compatibility implications
+
+The previous Xcrix WebSocket implementation is not compatible as written: it sends an unsolicited `auth_required` JSON message, then expects an `{"type":"auth","session":...}` message, while the APK performs HTTP Upgrade with a Bearer token header and expects the server's RFC 6455 handshake. The server also needs to expose the exact `/arena/v1` and `/arena/v1/media` targets, not just a generic `/arena` prefix. Do not deploy a guessed adapter: next decode `AccountStore.read()`, `X1Link.accept/run`, `Duel.activate/roomUpdate`, and the complete `ArenaSocket` frame parser/writer to establish token validation, server-first messages, ping/pong, JSON operations, and media framing.
+
+This is the first confirmed client-side network contract for the actual 1v1 system. It supersedes the earlier assumption that the X1 protocol might be discoverable only through the IL2CPP `libveloxduel.so` bridge.
