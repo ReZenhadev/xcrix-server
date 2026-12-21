@@ -122,3 +122,38 @@ Still unknown and must be decoded or captured from a legitimate client request b
 7. Which Top Run features require Facebook/Game Center identity versus the Xcrix Discord identity.
 
 The current `/api/v3` diagnostic middleware intentionally returns HTTP 501 for discovered game routes. This avoids falsely reporting successful game operations with fabricated payloads. Discord OAuth and guild membership verification remain separate from the legacy game identity protocol.
+
+
+## Decoded IL2CPP type definitions and method signatures
+
+The APK metadata header is version 31. I parsed the version-31 type-definition, method-definition, field-definition, and parameter-definition tables. This confirms the following C#-level members and argument names.
+
+### Serialized data candidates
+
+- `TopRun.Internal.ManagerData`: `country`, `currentTournament`, `localPlayerPrivateKey`, `localPlayerPublicKey`, `localPlayerFacebookId`, `lastSubmittedScoreCountry`, `lastSubmittedScoreStartTime`, `lastSubmittedScoreEndTime`, `nextTournamentTime`, `previousTournament`, `unsubmittedScoreNoTournament`, `unsubmittedScoreNoTournamentTime`.
+- `TopRun.Internal.Player`: `publicKey`, `score`, `isFriend`, `facebookProfile`.
+- `TopRun.Internal.PlayerIdData`: `publicKey`, `name`, `expiry`.
+- `TopRun.Internal.PlayerIdsData`: `players`.
+- `TopRun.Internal.Rank`: `rank`, `country`.
+- `TopRun.Internal.RanksData`: `tournamentId`, `ranks`.
+- `TopRun.Internal.TournamentData`: `id`, `country`, `participants`, `scoreMatchedParticipants`, `participantsTimeStamp`, `scoreMatchedParticipantsTimeStamp`, `startTime`, `endTime`, `nextStartTime`, `sequenceId`, `unsubmittedScore`, `submittedScore`, `closed`, `rank`.
+- `TopRun.Internal.Tournament` contains properties/backing fields for `id`, `sequenceId`, `hasResult`, `country`, `startTimeUTC`, `endTimeUTC`, and `nextTournamentTimeUTC`, plus internal participant/rank collections.
+
+### Decoded method argument names
+
+- `Manager.SubmitScore(scoreToSubmit, gameStartedTime)`
+- `Manager.MakeApiURL(apiResource)`
+- `Manager.HandleFindMatchedPlayersResponse(request, participantSelector, participantSetter, timestampSetter)`
+- `Manager.RequestRanksForPlayers()`
+- `Manager.RequestSubmitScoreCoroutine(scoreToSubmit, isRetry, previouslySavedScore)`
+- `Manager.RequestFacebookLogin(onComplete)`
+- `Manager.RequestCreatePlayer()`
+- `Manager.RequestFacebookRegister()`
+- `Tournament.GetRankForScore(score)`
+- `Tournament.FindParticipantScoreByPublicKey(publicKey)`
+- `Tournament` constructor: `json, clientTimeOffset, country, tournamentPlayerManager`
+- `Rank` constructor: `country, rank`
+
+### What this establishes—and what it does not
+
+These are confirmed managed field/property and method-parameter identifiers recovered from the APK's IL2CPP metadata. They are strong clues for the data model, but field identifiers are not guaranteed to be the exact wire-format JSON names: the client may use custom converters, field-name attributes, wrapper DTOs, or query/form serialization. Likewise, this table does not prove HTTP verbs, authentication headers, or success/error envelopes. Server handlers must remain unimplemented until those wire details are verified.
